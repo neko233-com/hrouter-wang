@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>hrouter-wang API</title></head><body><h1>hrouter-wang API / 接口</h1>
+<article id="New"><h2><code>pub fn New() -&gt; Router</code></h2><p lang="en">Construct an empty root router.</p><p lang="zh">创建空根路由。</p></article>
+<article id="Group"><h2><code>pub fn Group(r: Router, prefix: string) -&gt; Router</code></h2><p lang="en">Create a group with inherited middleware and shared routes.</p><p lang="zh">创建继承中间件、共享路由表的分组。</p></article>
+<article id="Use"><h2><code>pub fn Use(r: Router, handler: string) -&gt; bool</code></h2><p lang="en">Add middleware to future route registrations in this group.</p><p lang="zh">为当前分组后续注册的路由添加中间件。</p></article>
+<article id="Handle"><h2><code>pub fn Handle(r: Router, method: string, pattern: string, handler: string, middlewares: [string]) -&gt; bool</code></h2><p lang="en">Register one validated route and snapshot group/route middleware.</p><p lang="zh">注册已校验路由并保存分组和路由中间件快照。</p></article>
+<article id="Add"><h2><code>pub fn Add(r: Router, method: string, pattern: string, handler: string) -&gt; bool</code></h2><p lang="en">Register a route using group middleware without route-specific entries.</p><p lang="zh">使用分组中间件注册路由，不附加专属中间件。</p></article>
+<article id="GET"><h2><code>pub fn GET(r: Router, pattern: string, handler: string) -&gt; bool</code></h2><p lang="en">Register a GET route.</p><p lang="zh">注册 GET 路由。</p></article>
+<article id="POST"><h2><code>pub fn POST(r: Router, pattern: string, handler: string) -&gt; bool</code></h2><p lang="en">Register a POST route.</p><p lang="zh">注册 POST 路由。</p></article>
+<article id="PUT"><h2><code>pub fn PUT(r: Router, pattern: string, handler: string) -&gt; bool</code></h2><p lang="en">Register a PUT route.</p><p lang="zh">注册 PUT 路由。</p></article>
+<article id="DELETE"><h2><code>pub fn DELETE(r: Router, pattern: string, handler: string) -&gt; bool</code></h2><p lang="en">Register a DELETE route.</p><p lang="zh">注册 DELETE 路由。</p></article>
+<article id="NoRoute"><h2><code>pub fn NoRoute(r: Router, handler: string) -&gt; void</code></h2><p lang="en">Configure the current router fallback handler identifier.</p><p lang="zh">配置当前路由器的未命中处理器标识。</p></article>
+<article id="Lookup"><h2><code>pub fn Lookup(r: Router, method: string, path: string) -&gt; Match</code></h2><p lang="en">Resolve the best method-specific match or sorted allowed methods on miss.</p><p lang="zh">解析该方法下最高优先级路由，未命中返回排序允许方法。</p></article>
+<article id="Param"><h2><code>pub fn Param(m: Match, name: string) -&gt; string</code></h2><p lang="en">Read a raw route parameter without percent decoding.</p><p lang="zh">读取原始路由参数，不进行百分号解码。</p></article>
+<article id="RouteCount"><h2><code>pub fn RouteCount(r: Router) -&gt; int64</code></h2><p lang="en">Count registered routes shared by the group and root.</p><p lang="zh">计算分组与根共享的已注册路由数。</p></article>
+<article id="ManifestJson"><h2><code>pub fn ManifestJson() -&gt; string</code></h2><p lang="en">Return the embedded library resource manifest.</p><p lang="zh">返回内嵌库资源清单。</p></article>
+<article id="ValidateManifest"><h2><code>pub fn ValidateManifest(text: string) -&gt; Validation</code></h2><p lang="en">Validate resource manifest structure and identity.</p><p lang="zh">校验资源清单结构及标识。</p></article>
+<article id="RegisterRoutes"><h2><code>pub fn RegisterRoutes(r: hr.Router, text: string) -&gt; int32</code></h2><p lang="en">Register valid resource table entries and count successes.</p><p lang="zh">注册有效资源表路由并统计成功数。</p></article>
+<article id="ValidateRoutes"><h2><code>pub fn ValidateRoutes(text: string) -&gt; Validation</code></h2><p lang="en">Validate route-table format and registrations.</p><p lang="zh">校验路由表格式与注册结果。</p></article>
+</body></html>

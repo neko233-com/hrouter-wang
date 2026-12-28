@@ -45,3 +45,75 @@ fn groups_and_middleware_chains(){
     AssertEq(miss.Handler, "not_found");
     Assert(miss.Allowed.Len() == 0);
 }
+
+@Test
+fn StaticAndParameterRoutesOutrankWildcards() {
+    var router = hr.New();
+    hr.GET(router, "/users/*rest", "wild");
+    hr.GET(router, "/users/:id", "param");
+    hr.GET(router, "/users/me", "static");
+    AssertEq(hr.Lookup(router, "GET", "/users/me").Handler, "static");
+    AssertEq(hr.Lookup(router, "GET", "/users/7").Handler, "param");
+    AssertEq(hr.Lookup(router, "GET", "/users/7/posts").Handler, "wild");
+    AssertEq(hr.Lookup(router, "GET", "/users/me?view=1").Handler, "static");
+}
+
+@Test
+fn MiddlewareInheritanceAndRegistrationSnapshots() {
+    var router = hr.New();
+    Assert(hr.Use(router, "recover"));
+    var api = hr.Group(router, "/api");
+    Assert(hr.Use(api, "auth"));
+    var child = hr.Group(api, "v2");
+    Assert(hr.Handle(child, "GET", "/game/:id", "game", ["rate-limit"]));
+    Assert(hr.Use(api, "later"));
+    Assert(hr.Use(router, "later-root"));
+    Assert(hr.GET(api, "/status", "status"));
+    var game = hr.Lookup(router, "GET", "/api/v2/game/12");
+    AssertEq(game.Chain.Len(), 4);
+    AssertEq(game.Chain.Get(0), "recover");
+    AssertEq(game.Chain.Get(1), "auth");
+    AssertEq(game.Chain.Get(2), "rate-limit");
+    AssertEq(game.Chain.Get(3), "game");
+    var status = hr.Lookup(router, "GET", "/api/status");
+    AssertEq(status.Chain.Len(), 4);
+    AssertEq(status.Chain.Get(2), "later");
+    game.Chain.Push("mutation");
+    AssertEq(hr.Lookup(router, "GET", "/api/v2/game/12").Chain.Len(), 4);
+}
+
+@Test
+fn RegistrationRejectsAmbiguousAndMalformedPatterns() {
+    var router = hr.New();
+    Assert(hr.GET(router, "/players/:id", "get"));
+    Assert(!hr.GET(router, "/players/:other", "duplicate"));
+    Assert(!hr.GET(router, "/players/:id/", "duplicate"));
+    Assert(!hr.GET(router, "/a/*rest/end", "bad"));
+    Assert(!hr.GET(router, "/a/:id/:id", "bad"));
+    Assert(!hr.GET(router, "/a/:1a", "bad"));
+    Assert(!hr.GET(router, "/a/%2f", "bad"));
+    Assert(!hr.Handle(router, "GET", "/a", "valid", [""]));
+    Assert(!hr.Add(router, "BAD\r\n", "/a", "bad"));
+    AssertEq(hr.RouteCount(router), 1);
+    Assert(hr.POST(router, "/players/:id", "post"));
+    Assert(hr.DELETE(router, "/players/:id", "delete"));
+    var denied = hr.Lookup(router, "PUT", "/players/12");
+    Assert(!denied.Found);
+    AssertEq(denied.Allowed.Get(0), "DELETE");
+    AssertEq(denied.Allowed.Get(1), "GET");
+    AssertEq(denied.Allowed.Get(2), "POST");
+}
+
+@Test
+fn RejectsAmbiguousTargetSegments() {
+    var router = hr.New();
+    Assert(hr.GET(router, "/players/:id", "get"));
+    Assert(!hr.Lookup(router, "GET", "/players/%2E%2e").Found);
+    Assert(!hr.Lookup(router, "GET", "/players/a%2fb").Found);
+    Assert(!hr.Lookup(router, "GET", "/players/%252f").Found);
+    Assert(!hr.Lookup(router, "GET", "/players/%00").Found);
+    Assert(!hr.Lookup(router, "GET", "/players//x").Found);
+    var allowed = hr.Lookup(router, "GET", "/players/%E4%B8%AD?test=1");
+    Assert(allowed.Found);
+    AssertEq(hr.Param(allowed, "id"), "%E4%B8%AD");
+}
