@@ -2,6 +2,26 @@ import "../src/lib.wang" as hr;
 
 @Version("1")
 
+fn DetachedGroup() -> hr.Router {
+    const root = hr.New();
+    Assert(hr.GET(root, "/health", "health"));
+    return hr.Group(root, "/api");
+}
+
+@Test
+fn GroupsRetainSharedRegistryAndSeparateMiddleware() {
+    const api = DetachedGroup();
+    const child = hr.Group(api, "/v1");
+    Assert(hr.Use(api, "later"));
+    Assert(hr.GET(child, "/status", "status"));
+    Assert(hr.GET(api, "/version", "version"));
+    AssertEq(hr.RouteCount(child), 3);
+    AssertEq(hr.Lookup(child, "GET", "/health").Handler, "health");
+    AssertEq(hr.Lookup(api, "GET", "/api/v1/status").Chain.Len(), 1);
+    AssertEq(hr.Lookup(child, "GET", "/api/version").Chain.Get(0), "later");
+    AssertEq(hr.RouteCount(hr.New()), 0);
+}
+
 @Test
 fn matches_static_params_wildcards_and_methods(){
     const r = hr.New();

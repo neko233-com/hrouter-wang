@@ -10,12 +10,31 @@ pub class Route {
     Middlewares: List<string>;
 }
 
+class RouteRegistry {
+    Items: List<Route>;
+}
+
 pub class Router {
     Prefix: string;
     Base: string;
+    // Groups retain the same registry even after their parent goes out of scope.
+    registry: Rc<RouteRegistry>;
     Routes: List<Route>;
     NoRoute: string;
     Middlewares: List<string>;
+
+    fn AddMiddleware(handler: string) { self.Middlewares.Push(handler); }
+    fn SetFallback(handler: string) { self.NoRoute = handler; }
+
+    fn Register(verb: string, full: string, handler: string, middlewares: [string]) -> bool {
+        const chain = CopyChain(self.Middlewares);
+        for i in 0..middlewares.Len() {
+            if (!SafeHandler(middlewares.Get(i))) { return false; }
+            chain.Push(middlewares.Get(i));
+        }
+        self.Routes.Push(new Route { Method: verb, Pattern: full, Handler: handler, Middlewares: chain });
+        return true;
+    }
 }
 
 pub class Match {
@@ -34,7 +53,9 @@ fn CopyChain(source: List<string>) -> List<string> {
 
 // @api Construct an empty root router. | 创建空根路由。
 pub fn New() -> Router {
-    return new Router { Prefix: "", Base: "", Routes: List.New(), NoRoute: "", Middlewares: List.New() };
+    const routes: List<Route> = List.New();
+    const registry = new RouteRegistry { Items: routes };
+    return new Router { Prefix: "", Base: "", registry: Rc.New(registry), Routes: routes, NoRoute: "", Middlewares: List.New() };
 }
 
 fn FullPattern(r: Router, pattern: string) -> string {
@@ -53,7 +74,8 @@ fn FullPattern(r: Router, pattern: string) -> string {
 
 // @api Create a group with inherited middleware and shared routes. | 创建继承中间件、共享路由表的分组。
 pub fn Group(r: Router, prefix: string) -> Router {
-    return new Router { Prefix: FullPattern(r, prefix), Base: r.Base, Routes: r.Routes, NoRoute: r.NoRoute, Middlewares: CopyChain(r.Middlewares) };
+    const registry = r.registry.Clone();
+    return new Router { Prefix: FullPattern(r, prefix), Base: r.Base, registry: registry, Routes: registry.Get().Items, NoRoute: r.NoRoute, Middlewares: CopyChain(r.Middlewares) };
 }
 
 fn IsId(text: string) -> bool {
@@ -88,7 +110,7 @@ fn ValidMethod(method: string) -> bool {
 // @api Add middleware to future route registrations in this group. | 为当前分组后续注册的路由添加中间件。
 pub fn Use(r: Router, handler: string) -> bool {
     if (!SafeHandler(handler)) { return false; }
-    r.Middlewares.Push(handler);
+    r.AddMiddleware(handler);
     return true;
 }
 
@@ -146,13 +168,7 @@ pub fn Handle(r: Router, method: string, pattern: string, handler: string, middl
         var route = r.Routes.Get(i);
         if (route.Method == verb && ShapeEqual(route.Pattern, full)) { return false; }
     }
-    var chain = CopyChain(r.Middlewares);
-    for i in 0..middlewares.Len() {
-        if (!SafeHandler(middlewares.Get(i))) { return false; }
-        chain.Push(middlewares.Get(i));
-    }
-    r.Routes.Push(new Route { Method: verb, Pattern: full, Handler: handler, Middlewares: chain });
-    return true;
+    return r.Register(verb, full, handler, middlewares);
 }
 
 // @api Register a route using group middleware without route-specific entries. | 使用分组中间件注册路由，不附加专属中间件。
@@ -169,7 +185,7 @@ pub fn PUT(r: Router, pattern: string, handler: string) -> bool { return Add(r, 
 // @api Register a DELETE route. | 注册 DELETE 路由。
 pub fn DELETE(r: Router, pattern: string, handler: string) -> bool { return Add(r, "DELETE", pattern, handler); }
 // @api Configure the current router fallback handler identifier. | 配置当前路由器的未命中处理器标识。
-pub fn NoRoute(r: Router, handler: string) -> void { r.NoRoute = handler; }
+pub fn NoRoute(r: Router, handler: string) -> void { r.SetFallback(handler); }
 
 fn EmptyMatch() -> Match {
     return new Match { Found: false, Handler: "", Params: Map.New(), Chain: List.New(), Allowed: [] };

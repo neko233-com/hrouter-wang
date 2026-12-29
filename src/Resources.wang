@@ -30,7 +30,8 @@ pub fn ValidateManifest(text: string) -> Validation {
     return new Validation { Ok: true, Error: "" };
 }
 
-fn SplitFields(line: string, out: List<string>) -> void {
+fn SplitFields(line: string) -> List<string> {
+    const out: List<string> = List.New();
     var cur: string = "";
     var i: int32 = 0;
     while (i < line.Len()) {
@@ -43,6 +44,7 @@ fn SplitFields(line: string, out: List<string>) -> void {
         i += 1;
     }
     if (cur != "") { out.Push(cur); }
+    return out;
 }
 
 // @api Register valid resource table entries and count successes. | 注册有效资源表路由并统计成功数。
@@ -53,8 +55,7 @@ pub fn RegisterRoutes(r: hr.Router, text: string) -> int32 {
     while (li < lines.Len()) {
         const line: string = lines.Get(li).Trim();
         if (line != "" && !line.StartsWith("#")) {
-            const f: List<string> = List.New();
-            SplitFields(line, f);
+            const f = SplitFields(line);
             if (f.Len() == 3) {
                 if (hr.Add(r, f.Get(0), f.Get(1), f.Get(2))) { count += 1; }
             }
@@ -76,8 +77,7 @@ pub fn ValidateRoutes(text: string) -> Validation {
         const line: string = lines.Get(li).Trim();
         if (line != "" && !line.StartsWith("#")) {
             total += 1;
-            const f: List<string> = List.New();
-            SplitFields(line, f);
+            const f = SplitFields(line);
             if (f.Len() != 3) { return new Validation { Ok: false, Error: "bad_route_line" }; }
             if (f.Get(1).StartsWith("/") == false) { return new Validation { Ok: false, Error: "pattern_must_start_with_slash" }; }
         }
