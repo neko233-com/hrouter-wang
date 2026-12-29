@@ -10,29 +10,121 @@ pub class Route {
     Middlewares: List<string>;
 }
 
+// Immutable registration snapshot; all index aliases remain private.
+class PatternSpec {
+    Ok: bool;
+    Shape: string;
+    Segments: [string];
+    Ranks: [int32];
+    Names: [string];
+    Literal: bool;
+}
+class IndexedRoute { Entry: Route; Spec: PatternSpec; }
 class RouteRegistry {
-    Items: List<Route>;
+    Items: List<IndexedRoute>;
+    Exact: Map<string,int32>;
+    LiteralPaths: Map<string,List<int32>>;
+    Dynamic: List<int32>;
+    Shapes: Map<string,bool>;
+    Methods: Map<string,bool>;
 }
 
-pub class Router {
+// A nominal interface exposes operations only. Wang class fields are public
+// regardless of case, so a concrete class return would not be opaque.
+pub interface Router {
+    fn CreateGroup(prefix:string) -> Router;
+    fn Use(handler:string) -> bool;
+    fn Handle(method:string,pattern:string,handler:string,middlewares:[string]) -> bool;
+    fn SetFallback(handler:string) -> void;
+    fn Lookup(method:string,path:string) -> Match;
+    fn RouteCount() -> int64;
+}
+
+class routerState implements Router {
     Prefix: string;
     Base: string;
-    // Groups retain the same registry even after their parent goes out of scope.
     registry: Rc<RouteRegistry>;
-    Routes: List<Route>;
+    items: List<IndexedRoute>;
+    exact: Map<string,int32>;
+    literalPaths: Map<string,List<int32>>;
+    dynamic: List<int32>;
+    shapes: Map<string,bool>;
+    methods: Map<string,bool>;
     NoRoute: string;
     Middlewares: List<string>;
 
-    fn AddMiddleware(handler: string) { self.Middlewares.Push(handler); }
-    fn SetFallback(handler: string) { self.NoRoute = handler; }
+    fn CreateGroup(prefix:string) -> Router {
+        const registry=self.registry.Clone();
+        return new routerState { Prefix:FullPattern(self.Prefix,prefix), Base:self.Base, registry:registry, items:registry.Get().Items, exact:registry.Get().Exact, literalPaths:registry.Get().LiteralPaths, dynamic:registry.Get().Dynamic, shapes:registry.Get().Shapes, methods:registry.Get().Methods, NoRoute:self.NoRoute, Middlewares:CopyChain(self.Middlewares) };
+    }
+    fn Use(handler:string) -> bool {
+        if (!SafeHandler(handler) || self.Middlewares.Len()>=64) { return false; }
+        self.Middlewares.Push(handler);
+        return true;
+    }
+    fn SetFallback(handler:string) -> void { self.NoRoute=handler; }
+    fn Handle(method:string,pattern:string,handler:string,middlewares:[string]) -> bool {
+        if (!ValidMethod(method) || pattern=="" || !SafeHandler(handler)) { return false; }
+        return self.Register(method.ToUpper(),FullPattern(self.Prefix,pattern),handler,middlewares);
+    }
+    fn RouteCount() -> int64 { return self.items.Len(); }
 
-    fn Register(verb: string, full: string, handler: string, middlewares: [string]) -> bool {
-        const chain = CopyChain(self.Middlewares);
+    fn Lookup(method:string,path:string) -> Match {
+        if (!ValidMethod(method)) { return Fallback(self.NoRoute); }
+        const target=RequestPath(path);
+        if (!target.Ok) { return Fallback(self.NoRoute); }
+        const verb=method.ToUpper();
+        const key=verb+" "+target.Path;
+        if (self.exact.Has(key)) { return Materialize(self.items.Get(self.exact.Get(key)),target.Segments); }
+        var chosen:int32=-1;
+        const allowed=new AllowedMethods { Items:List.New() };
+        if (self.literalPaths.Has(target.Path)) {
+            const bucket=self.literalPaths.Get(target.Path);
+            for i in 0..bucket.Len() { allowed.Include(self.items.Get(bucket.Get(i)).Entry.Method); }
+        }
+        for i in 0..self.dynamic.Len() {
+            const index=self.dynamic.Get(i);
+            const route=self.items.Get(index);
+            if (Matches(route.Spec,target.Segments)) {
+                if (route.Entry.Method==verb) {
+                    if (chosen<0 || MoreSpecific(route.Spec,self.items.Get(chosen).Spec)) { chosen=index; }
+                } else { allowed.Include(route.Entry.Method); }
+            }
+        }
+        if (chosen>=0) { return Materialize(self.items.Get(chosen),target.Segments); }
+        const out=Fallback(self.NoRoute);
+        for i in 0..allowed.Items.Len() { out.Allowed.Push(allowed.Items.Get(i)); }
+        return out;
+    }
+
+    fn Register(verb:string, full:string, handler:string, middlewares:[string]) -> bool {
+        const spec=CompilePattern(full);
+        if (!spec.Ok) { return false; }
+        if (self.items.Len()>=16384 || self.Middlewares.Len()>64 || middlewares.Len()>64-self.Middlewares.Len()) { return false; }
+        if (!self.methods.Has(verb) && self.methods.Len()>=128) { return false; }
+        const key=verb+" "+spec.Shape;
+        if (self.shapes.Has(key)) { return false; }
+        const chain=CopyChain(self.Middlewares);
+        for i in 0..chain.Len() { if (!SafeHandler(chain.Get(i))) { return false; } }
         for i in 0..middlewares.Len() {
             if (!SafeHandler(middlewares.Get(i))) { return false; }
             chain.Push(middlewares.Get(i));
         }
-        self.Routes.Push(new Route { Method: verb, Pattern: full, Handler: handler, Middlewares: chain });
+        // Only modify the registry after all validation.
+        const index=self.items.Len() as int32;
+        if (spec.Literal) {
+            var bucket: List<int32> = List.New();
+            if (self.literalPaths.Has(full)) {
+                const old=self.literalPaths.Get(full);
+                for i in 0..old.Len() { bucket.Push(old.Get(i)); }
+            }
+            bucket.Push(index);
+            self.literalPaths.Set(full,bucket);
+            self.exact.Set(verb+" "+full,index);
+        } else { self.dynamic.Push(index); }
+        self.shapes.Set(key,true);
+        self.methods.Set(verb,true);
+        self.items.Push(new IndexedRoute { Entry:new Route { Method:verb, Pattern:full, Handler:handler, Middlewares:chain }, Spec:spec });
         return true;
     }
 }
@@ -51,15 +143,21 @@ fn CopyChain(source: List<string>) -> List<string> {
     return result;
 }
 
-// @api Construct an empty root router. | 创建空根路由。
+// @api Construct an empty root router with private shared indexes. | 创建含私有共享索引的空根路由。
 pub fn New() -> Router {
-    const routes: List<Route> = List.New();
-    const registry = new RouteRegistry { Items: routes };
-    return new Router { Prefix: "", Base: "", registry: Rc.New(registry), Routes: routes, NoRoute: "", Middlewares: List.New() };
+    const items: List<IndexedRoute> = List.New();
+    const exact: Map<string,int32> = Map.New();
+    const literalPaths: Map<string,List<int32>> = Map.New();
+    const dynamic: List<int32> = List.New();
+    const shapes: Map<string,bool> = Map.New();
+    const methods: Map<string,bool> = Map.New();
+    const registry=new RouteRegistry { Items:items, Exact:exact, LiteralPaths:literalPaths, Dynamic:dynamic, Shapes:shapes, Methods:methods };
+    return new routerState { Prefix:"", Base:"", registry:Rc.New(registry), items:items, exact:exact, literalPaths:literalPaths, dynamic:dynamic, shapes:shapes, methods:methods, NoRoute:"", Middlewares:List.New() };
 }
 
-fn FullPattern(r: Router, pattern: string) -> string {
-    var prefix = r.Prefix;
+fn FullPattern(sourcePrefix:string, pattern:string) -> string {
+    var prefix=sourcePrefix;
+    if (prefix.AsBytes().Len()>8192 || pattern.AsBytes().Len()>8192 || prefix=="!") { return "!"; }
     if (prefix.EndsWith("/") && prefix != "/") { prefix = prefix.Substr(0, prefix.Len() - 1); }
     if (prefix == "/") { prefix = ""; }
     var suffix = pattern;
@@ -69,17 +167,16 @@ fn FullPattern(r: Router, pattern: string) -> string {
     }
     if (!suffix.StartsWith("/")) { suffix = "/" + suffix; }
     if (suffix.EndsWith("/") && suffix.Len() > 1) { suffix = suffix.Substr(0, suffix.Len() - 1); }
-    return prefix + suffix;
+    const full=prefix+suffix;
+    if (full.AsBytes().Len()>8192) { return "!"; }
+    return full;
 }
 
 // @api Create a group with inherited middleware and shared routes. | 创建继承中间件、共享路由表的分组。
-pub fn Group(r: Router, prefix: string) -> Router {
-    const registry = r.registry.Clone();
-    return new Router { Prefix: FullPattern(r, prefix), Base: r.Base, registry: registry, Routes: registry.Get().Items, NoRoute: r.NoRoute, Middlewares: CopyChain(r.Middlewares) };
-}
+pub fn Group(r:Router,prefix:string) -> Router { return r.CreateGroup(prefix); }
 
 fn IsId(text: string) -> bool {
-    if (text.Len() == 0) { return false; }
+    if (text.Len() == 0 || text.AsBytes().Len()>128) { return false; }
     var data = text.AsBytes();
     for i in 0..data.Len() {
         var n = data[i] as int32;
@@ -90,14 +187,14 @@ fn IsId(text: string) -> bool {
 }
 
 fn SafeHandler(text: string) -> bool {
-    if (text.Trim() == "") { return false; }
+    if (text.Trim() == "" || text.AsBytes().Len()>512) { return false; }
     var data = text.AsBytes();
     for i in 0..data.Len() { if (data[i] < 32 || data[i] == 127) { return false; } }
     return true;
 }
 
 fn ValidMethod(method: string) -> bool {
-    if (method.Len() == 0) { return false; }
+    if (method.Len() == 0 || method.AsBytes().Len()>32) { return false; }
     var data = method.AsBytes();
     for i in 0..data.Len() {
         var n = data[i] as int32;
@@ -108,11 +205,7 @@ fn ValidMethod(method: string) -> bool {
 }
 
 // @api Add middleware to future route registrations in this group. | 为当前分组后续注册的路由添加中间件。
-pub fn Use(r: Router, handler: string) -> bool {
-    if (!SafeHandler(handler)) { return false; }
-    r.AddMiddleware(handler);
-    return true;
-}
+pub fn Use(r:Router,handler:string) -> bool { return r.Use(handler); }
 
 fn SplitPath(path: string) -> [string] {
     var clean = path;
@@ -128,48 +221,41 @@ fn SegmentRank(value: string) -> int32 {
     return 3;
 }
 
-fn ValidPattern(pattern: string) -> bool {
-    if (!pattern.StartsWith("/") || pattern.Contains("//") || pattern.Contains("?") || pattern.Contains("#") || pattern.Contains("\\")) { return false; }
-    var segments = SplitPath(pattern);
-    var seen: Map<string, bool> = Map.New();
+fn InvalidPattern() -> PatternSpec { return new PatternSpec { Ok:false, Shape:"", Segments:[], Ranks:[], Names:[], Literal:false }; }
+fn CompilePattern(pattern:string) -> PatternSpec {
+    if (!pattern.StartsWith("/") || pattern.AsBytes().Len()>8192 || pattern.Contains("//") || pattern.Contains("?") || pattern.Contains("#") || pattern.Contains("\\")) { return InvalidPattern(); }
+    const segments=SplitPath(pattern);
+    if (segments.Len()>128) { return InvalidPattern(); }
+    var seen:Map<string,bool> = Map.New();
+    var ranks:[int32]=[];
+    var names:[string]=[];
+    var shape="";
+    var literal=true;
     for i in 0..segments.Len() {
-        var part = segments.Get(i);
-        if (part == "" || part == "." || part == "..") { return false; }
-        var rank = SegmentRank(part);
-        if (rank < 3) {
-            var name = part.Substr(1, part.Len() - 1);
-            if (!IsId(name) || seen.Has(name) || (rank == 1 && i + 1 != segments.Len())) { return false; }
-            seen.Set(name, true);
+        const part=segments.Get(i);
+        if (part=="" || part=="." || part=="..") { return InvalidPattern(); }
+        const rank=SegmentRank(part);
+        ranks.Push(rank);
+        if (rank<3) {
+            literal=false;
+            const name=part.Substr(1,part.Len()-1);
+            if (!IsId(name) || seen.Has(name) || (rank==1 && i+1!=segments.Len())) { return InvalidPattern(); }
+            seen.Set(name,true);
+            names.Push(name);
+            if (rank==1) { shape+="/*"; } else { shape+="/:"; }
         } else {
-            var parsed = uri.parse("/" + part);
-            if (!parsed.ok || parsed.host != "" || parsed.has_query || parsed.has_fragment || !SafeSegment(part)) { return false; }
+            const parsed=uri.parse("/"+part);
+            if (!parsed.ok || parsed.host!="" || parsed.has_query || parsed.has_fragment || !SafeSegment(part)) { return InvalidPattern(); }
+            names.Push("");
+            shape+="/"+part;
         }
     }
-    return true;
+    if (shape=="") { shape="/"; }
+    return new PatternSpec { Ok:true, Shape:shape, Segments:segments, Ranks:ranks, Names:names, Literal:literal };
 }
 
-fn ShapeEqual(first: string, second: string) -> bool {
-    var a = SplitPath(first);
-    var b = SplitPath(second);
-    if (a.Len() != b.Len()) { return false; }
-    for i in 0..a.Len() {
-        var rank = SegmentRank(a.Get(i));
-        if (rank != SegmentRank(b.Get(i)) || (rank == 3 && a.Get(i) != b.Get(i))) { return false; }
-    }
-    return true;
-}
-
-// @api Register one validated route and snapshot group/route middleware. | 注册已校验路由并保存分组和路由中间件快照。
-pub fn Handle(r: Router, method: string, pattern: string, handler: string, middlewares: [string]) -> bool {
-    var full = FullPattern(r, pattern);
-    if (!ValidMethod(method) || pattern == "" || !ValidPattern(full) || !SafeHandler(handler)) { return false; }
-    var verb = method.ToUpper();
-    for i in 0..r.Routes.Len() {
-        var route = r.Routes.Get(i);
-        if (route.Method == verb && ShapeEqual(route.Pattern, full)) { return false; }
-    }
-    return r.Register(verb, full, handler, middlewares);
-}
+// @api Register one validated bounded route and snapshot middleware. | 注册已校验的有界路由并保存中间件快照。
+pub fn Handle(r:Router, method:string, pattern:string, handler:string, middlewares:[string]) -> bool { return r.Handle(method,pattern,handler,middlewares); }
 
 // @api Register a route using group middleware without route-specific entries. | 使用分组中间件注册路由，不附加专属中间件。
 pub fn Add(r: Router, method: string, pattern: string, handler: string) -> bool {
@@ -191,49 +277,53 @@ fn EmptyMatch() -> Match {
     return new Match { Found: false, Handler: "", Params: Map.New(), Chain: List.New(), Allowed: [] };
 }
 
-fn MatchPattern(pattern: string, segments: [string]) -> Match {
-    var m = EmptyMatch();
-    var ps = SplitPath(pattern);
-    var i: int32 = 0;
-    while (i < ps.Len()) {
-        if (ps.Get(i).StartsWith("*")) {
-            var rest = "";
-            var cursor = i;
-            while (cursor < segments.Len()) {
-                if (cursor > i) { rest += "/"; }
-                rest += segments.Get(cursor);
-                cursor += 1;
-            }
-            var name = ps.Get(i).Substr(1, ps.Get(i).Len() - 1);
-            m.Params.Set(name, rest);
-            m.Found = true;
-            return m;
-        }
-        if (i >= segments.Len()) { return m; }
-        if (ps.Get(i).StartsWith(":")) {
-            m.Params.Set(ps.Get(i).Substr(1, ps.Get(i).Len() - 1), segments.Get(i));
-        } else if (ps.Get(i) != segments.Get(i)) { return m; }
-        i += 1;
+// No per-candidate parsing or Match/Map allocation.
+fn Matches(spec:PatternSpec, segments:[string]) -> bool {
+    var i:int32=0;
+    while (i<spec.Ranks.Len()) {
+        const rank=spec.Ranks.Get(i);
+        if (rank==1) { return true; }
+        if (i>=segments.Len()) { return false; }
+        if (rank==3 && spec.Segments.Get(i)!=segments.Get(i)) { return false; }
+        i+=1;
     }
-    m.Found = i == segments.Len();
-    return m;
+    return i==segments.Len();
 }
 
-// Compare segment ranks lexicographically. Exact terminal paths outrank
-// wildcard tails matching no additional segments.
-fn MoreSpecific(first: string, second: string) -> bool {
-    var a = SplitPath(first);
-    var b = SplitPath(second);
-    var i: int32 = 0;
-    while (i < a.Len() && i < b.Len()) {
-        var ar = SegmentRank(a.Get(i));
-        var br = SegmentRank(b.Get(i));
-        if (ar != br) { return ar > br; }
-        i += 1;
+fn Materialize(route:IndexedRoute, segments:[string]) -> Match {
+    const out=EmptyMatch();
+    const spec=route.Spec;
+    for i in 0..spec.Ranks.Len() {
+        const rank=spec.Ranks.Get(i);
+        if (rank==1) {
+            var rest="";
+            var cursor=i;
+            while (cursor<segments.Len()) {
+                if (cursor>i) { rest+="/"; }
+                rest+=segments.Get(cursor);
+                cursor+=1;
+            }
+            out.Params.Set(spec.Names.Get(i),rest);
+        } else if (rank==2) { out.Params.Set(spec.Names.Get(i),segments.Get(i)); }
     }
-    if (a.Len() == b.Len()) { return false; }
-    if (i == a.Len()) { return SegmentRank(b.Get(i)) == 1; }
-    return SegmentRank(a.Get(i)) != 1;
+    out.Found=true;
+    out.Handler=route.Entry.Handler;
+    out.Chain=CopyChain(route.Entry.Middlewares);
+    out.Chain.Push(route.Entry.Handler);
+    return out;
+}
+
+fn MoreSpecific(a:PatternSpec,b:PatternSpec) -> bool {
+    var i:int32=0;
+    while (i<a.Ranks.Len() && i<b.Ranks.Len()) {
+        const ar=a.Ranks.Get(i);
+        const br=b.Ranks.Get(i);
+        if (ar!=br) { return ar>br; }
+        i+=1;
+    }
+    if (a.Ranks.Len()==b.Ranks.Len()) { return false; }
+    if (i==a.Ranks.Len()) { return b.Ranks.Get(i)==1; }
+    return a.Ranks.Get(i)!=1;
 }
 
 fn SafeSegment(part: string) -> bool {
@@ -244,51 +334,38 @@ fn SafeSegment(part: string) -> bool {
     return true;
 }
 
-fn RequestPath(target: string) -> string {
-    if (!target.StartsWith("/") || target.Contains("\\") || target.Contains("#")) { return ""; }
-    var parsed = uri.parse(target);
-    if (!parsed.ok || parsed.scheme != "" || parsed.host != "" || parsed.path.Contains("//")) { return ""; }
-    var parts = SplitPath(parsed.path);
-    for i in 0..parts.Len() {
-        if (!SafeSegment(parts.Get(i))) { return ""; }
-    }
-    return parsed.path;
+class TargetPath { Ok:bool; Path:string; Segments:[string]; }
+fn InvalidTarget() -> TargetPath { return new TargetPath { Ok:false, Path:"", Segments:[] }; }
+fn RequestPath(target:string) -> TargetPath {
+    if (target.AsBytes().Len()>16384 || !target.StartsWith("/") || target.Contains("\\") || target.Contains("#")) { return InvalidTarget(); }
+    const parsed=uri.parse(target);
+    if (!parsed.ok || parsed.scheme!="" || parsed.host!="" || parsed.path.Contains("//")) { return InvalidTarget(); }
+    var path=parsed.path;
+    if (path.Len()>1 && path.EndsWith("/")) { path=path.Substr(0,path.Len()-1); }
+    const parts=SplitPath(path);
+    if (parts.Len()>128) { return InvalidTarget(); }
+    for i in 0..parts.Len() { if (!SafeSegment(parts.Get(i))) { return InvalidTarget(); } }
+    return new TargetPath { Ok:true, Path:path, Segments:parts };
 }
 
-// @api Resolve the best method-specific match or sorted allowed methods on miss. | 解析该方法下最高优先级路由，未命中返回排序允许方法。
-pub fn Lookup(r: Router, method: string, path: string) -> Match {
-    var out = EmptyMatch();
-    out.Handler = r.NoRoute;
-    var clean = RequestPath(path);
-    if (!ValidMethod(method) || clean == "") { return out; }
-    var segments = SplitPath(clean);
-    var verb = method.ToUpper();
-    var allowed: List<string> = List.New();
-    var chosen: int32 = -1;
-    for i in 0..r.Routes.Len() {
-        var route = r.Routes.Get(i);
-        var candidate = MatchPattern(route.Pattern, segments);
-        if (candidate.Found) {
-            if (route.Method == verb) {
-                if (chosen < 0 || MoreSpecific(route.Pattern, r.Routes.Get(chosen).Pattern)) { chosen = i; }
-            } else if (!allowed.Contains(route.Method)) {
-                var pos: int32 = 0;
-                while (pos < allowed.Len() && allowed.Get(pos) < route.Method) { pos += 1; }
-                allowed.Insert(pos, route.Method);
-            }
-        }
+class AllowedMethods {
+    Items: List<string>;
+    fn Include(method:string) {
+        if (self.Items.Contains(method)) { return; }
+        var pos:int32=0;
+        while (pos<self.Items.Len() && self.Items.Get(pos)<method) { pos+=1; }
+        self.Items.Insert(pos,method);
     }
-    if (chosen >= 0) {
-        var route = r.Routes.Get(chosen);
-        var result = MatchPattern(route.Pattern, segments);
-        result.Handler = route.Handler;
-        result.Chain = CopyChain(route.Middlewares);
-        result.Chain.Push(route.Handler);
-        return result;
-    }
-    for i in 0..allowed.Len() { out.Allowed.Push(allowed.Get(i)); }
+}
+
+fn Fallback(handler:string) -> Match {
+    const out=EmptyMatch();
+    out.Handler=handler;
     return out;
 }
+
+// @api Resolve exact literal path first, then dynamic candidates; sorted allowed methods on miss. | 优先精确字面路径，再匹配动态候选；未命中返回排序允许方法。
+pub fn Lookup(r:Router,method:string,path:string) -> Match { return r.Lookup(method,path); }
 
 // @api Read a raw route parameter without percent decoding. | 读取原始路由参数，不进行百分号解码。
 pub fn Param(m: Match, name: string) -> string {
@@ -296,4 +373,4 @@ pub fn Param(m: Match, name: string) -> string {
     return m.Params.Get(name);
 }
 // @api Count registered routes shared by the group and root. | 计算分组与根共享的已注册路由数。
-pub fn RouteCount(r: Router) -> int64 { return r.Routes.Len(); }
+pub fn RouteCount(r: Router) -> int64 { return r.RouteCount(); }

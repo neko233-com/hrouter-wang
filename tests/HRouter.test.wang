@@ -137,3 +137,74 @@ fn RejectsAmbiguousTargetSegments() {
     Assert(allowed.Found);
     AssertEq(hr.Param(allowed, "id"), "%E4%B8%AD");
 }
+
+@Test
+fn ExactIndexAndDynamicSpecificityAcrossGroupsAndMethods() {
+    const root=hr.New();
+    hr.NoRoute(root,"missing");
+    Assert(hr.Use(root,"root"));
+    const group=hr.Group(root,"/game");
+    Assert(hr.Use(group,"auth"));
+    Assert(hr.GET(group,"/*rest","wild"));
+    Assert(hr.GET(group,"/:id","parameter"));
+    Assert(hr.GET(group,"/arena","literal"));
+    Assert(hr.POST(group,"/arena/","post-literal"));
+    Assert(hr.PUT(group,"/:anything","put-parameter"));
+    Assert(hr.POST(group,"/*other","post-wild"));
+    Assert(!hr.GET(group,"/:duplicate","bad"));
+    Assert(!hr.GET(group,"/arena/","bad"));
+    AssertEq(hr.RouteCount(root),6);
+    const exact=hr.Lookup(root,"get","/game/arena/?x=1");
+    Assert(exact.Found);
+    AssertEq(exact.Handler,"literal");
+    AssertEq(exact.Params.Len(),0);
+    AssertEq(exact.Chain.Get(1),"auth");
+    AssertEq(hr.Lookup(group,"POST","/game/arena").Handler,"post-literal");
+    AssertEq(hr.Lookup(root,"GET","/game/other").Handler,"parameter");
+    AssertEq(hr.Param(hr.Lookup(root,"GET","/game/other/tail"),"rest"),"other/tail");
+    AssertEq(hr.Param(hr.Lookup(root,"GET","/game"),"rest"),"");
+    const miss=hr.Lookup(root,"DELETE","/game/arena");
+    Assert(!miss.Found);
+    AssertEq(miss.Handler,"missing");
+    AssertEq(miss.Allowed.Len(),3);
+    AssertEq(miss.Allowed.Get(0),"GET");
+    AssertEq(miss.Allowed.Get(1),"POST");
+    AssertEq(miss.Allowed.Get(2),"PUT");
+    exact.Chain.Clear();
+    AssertEq(hr.Lookup(root,"GET","/game/arena").Chain.Len(),3);
+    const encoded=hr.New();
+    Assert(hr.GET(encoded,"/a/%3A","raw-literal"));
+    Assert(hr.GET(encoded,"/a/:name","param"));
+    AssertEq(hr.Lookup(encoded,"GET","/a/%3A").Handler,"raw-literal");
+}
+
+@Test
+fn RegistrationAndTargetBoundsFailBeforeIndexMutation() {
+    const root=hr.New();
+    var excessive="x";
+    for i in 0..15 { excessive+=excessive; }
+    Assert(!hr.GET(root,"/"+excessive,"bad"));
+    const oversized=hr.Group(root,"/"+excessive);
+    Assert(!hr.GET(oversized,"/valid","bad"));
+    Assert(!hr.Add(root,excessive,"/valid","bad"));
+    Assert(!hr.GET(root,"/valid",excessive));
+    var segments="";
+    for i in 0..129 { segments+="/a"; }
+    Assert(!hr.GET(root,segments,"bad"));
+    AssertEq(hr.RouteCount(root),0);
+    Assert(hr.GET(root,"/*tail","wild"));
+    Assert(!hr.Lookup(root,"GET","/"+excessive).Found);
+    Assert(!hr.Lookup(root,"GET",segments).Found);
+    for i in 0..64 { Assert(hr.Use(root,"m"+ToString(i))); }
+    Assert(!hr.Use(root,"excess"));
+    Assert(!hr.Handle(root,"POST","/valid","bad",["extra"]));
+    AssertEq(hr.RouteCount(root),1);
+    Assert(hr.POST(root,"/valid","ok"));
+    AssertEq(hr.Lookup(root,"POST","/valid").Chain.Len(),65);
+    const methods=hr.New();
+    for i in 0..128 { Assert(hr.Add(methods,"M"+ToString(i),"/same","ok")); }
+    Assert(!hr.Add(methods,"NEXT","/same","bad"));
+    AssertEq(hr.RouteCount(methods),128);
+    AssertEq(hr.Lookup(methods,"M127","/same").Handler,"ok");
+    AssertEq(hr.Lookup(methods,"NEXT","/same").Allowed.Len(),128);
+}
