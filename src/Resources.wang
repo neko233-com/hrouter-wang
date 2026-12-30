@@ -1,7 +1,7 @@
 // hrouter-wang resource manifest validation and default route table loader.
 
-import wjson;
-import "lib.wang" as hr;
+import WangJson;
+import "lib.wang" as HRouter;
 
 pub class Validation {
     Ok: bool;
@@ -15,18 +15,18 @@ pub fn ManifestJson() -> string {
 
 // @api Validate resource manifest structure and identity. | 校验资源清单结构及标识。
 pub fn ValidateManifest(text: string) -> Validation {
-    const d = wjson.Parse(text);
+    const d = WangJson.Parse(text);
     if (!d.Ok) { return new Validation { Ok: false, Error: "invalid_json" }; }
-    if (wjson.KindOf(d.Root) != "object") { return new Validation { Ok: false, Error: "not_object" }; }
-    const name: string = wjson.AsString(wjson.Get(d.Root, "name"));
-    const kind: string = wjson.AsString(wjson.Get(d.Root, "kind"));
-    const entry: string = wjson.AsString(wjson.Get(d.Root, "entry"));
-    const ver: string = wjson.AsString(wjson.Get(d.Root, "version"));
+    if (WangJson.KindOf(d.Root) != "object") { return new Validation { Ok: false, Error: "not_object" }; }
+    const name: string = WangJson.AsString(WangJson.Get(d.Root, "name"));
+    const kind: string = WangJson.AsString(WangJson.Get(d.Root, "kind"));
+    const entry: string = WangJson.AsString(WangJson.Get(d.Root, "entry"));
+    const ver: string = WangJson.AsString(WangJson.Get(d.Root, "version"));
     if (name != "hrouter-wang") { return new Validation { Ok: false, Error: "name_mismatch" }; }
     if (ver == "") { return new Validation { Ok: false, Error: "missing_version" }; }
     if (entry != "src/lib.wang") { return new Validation { Ok: false, Error: "entry_mismatch" }; }
     if (kind != "second-party" && kind != "third-party") { return new Validation { Ok: false, Error: "bad_kind" }; }
-    if (!wjson.HasKey(d.Root, "capabilities")) { return new Validation { Ok: false, Error: "missing_capabilities" }; }
+    if (!WangJson.HasKey(d.Root, "capabilities")) { return new Validation { Ok: false, Error: "missing_capabilities" }; }
     return new Validation { Ok: true, Error: "" };
 }
 
@@ -48,7 +48,7 @@ fn SplitFields(line: string) -> List<string> {
 }
 
 // @api Register valid resource table entries and count successes. | 注册有效资源表路由并统计成功数。
-pub fn RegisterRoutes(r: hr.Router, text: string) -> int32 {
+pub fn RegisterRoutes(r: HRouter.Router, text: string) -> int32 {
     var count: int32 = 0;
     const lines = text.Split("\n");
     var li: int32 = 0;
@@ -57,7 +57,7 @@ pub fn RegisterRoutes(r: hr.Router, text: string) -> int32 {
         if (line != "" && !line.StartsWith("#")) {
             const f = SplitFields(line);
             if (f.Len() == 3) {
-                if (hr.Add(r, f.Get(0), f.Get(1), f.Get(2))) { count += 1; }
+                if (HRouter.Add(r, f.Get(0), f.Get(1), f.Get(2))) { count += 1; }
             }
         }
         li += 1;
@@ -67,7 +67,7 @@ pub fn RegisterRoutes(r: hr.Router, text: string) -> int32 {
 
 // @api Validate route-table format and registrations. | 校验路由表格式与注册结果。
 pub fn ValidateRoutes(text: string) -> Validation {
-    const r = hr.New();
+    const r = HRouter.New();
     const n: int32 = RegisterRoutes(r, text);
     if (n == 0) { return new Validation { Ok: false, Error: "no_routes" }; }
     const lines = text.Split("\n");

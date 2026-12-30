@@ -1,40 +1,40 @@
-import io;
-import "../src/lib.wang" as hr;
-import "../src/Resources.wang" as res;
+import IoStreams;
+import "../src/lib.wang" as HRouter;
+import "../src/Resources.wang" as Resources;
 
 @Version("1")
 
 @Test
 fn default_manifest_file_matches_embedded(){
-    const fileText: string = io.read_all("src/resources/manifest.json");
-    AssertEq(fileText.Trim(), res.ManifestJson());
-    Assert(res.ValidateManifest(fileText).Ok);
-    Assert(res.ValidateManifest(res.ManifestJson()).Ok);
-    const bad = res.ValidateManifest(r#"{"name":"other","version":"0.1.0","kind":"third-party","entry":"src/lib.wang","capabilities":[]}"#);
+    const fileText: string = IoStreams.read_all("src/resources/manifest.json");
+    AssertEq(fileText.Trim(), Resources.ManifestJson());
+    Assert(Resources.ValidateManifest(fileText).Ok);
+    Assert(Resources.ValidateManifest(Resources.ManifestJson()).Ok);
+    const bad = Resources.ValidateManifest(r#"{"name":"other","version":"0.1.0","kind":"third-party","entry":"src/lib.wang","capabilities":[]}"#);
     Assert(!bad.Ok);
     AssertEq(bad.Error, "name_mismatch");
-    AssertEq(res.ValidateManifest("not json").Error, "invalid_json");
-    AssertEq(res.ValidateManifest("[1]").Error, "not_object");
+    AssertEq(Resources.ValidateManifest("not json").Error, "invalid_json");
+    AssertEq(Resources.ValidateManifest("[1]").Error, "not_object");
 }
 
 @Test
 fn test_resources_route_table_loads(){
-    const text: string = io.read_all("tests/resources/routes.txt");
-    const v = res.ValidateRoutes(text);
+    const text: string = IoStreams.read_all("tests/resources/routes.txt");
+    const v = Resources.ValidateRoutes(text);
     Assert(v.Ok);
-    const r = hr.New();
-    AssertEq(res.RegisterRoutes(r, text), 3);
-    const m = hr.Lookup(r, "GET", "/users/7");
+    const r = HRouter.New();
+    AssertEq(Resources.RegisterRoutes(r, text), 3);
+    const m = HRouter.Lookup(r, "GET", "/users/7");
     Assert(m.Found);
     AssertEq(m.Handler, "get_user");
-    AssertEq(hr.Param(m, "id"), "7");
-    const w = hr.Lookup(r, "GET", "/static/a/b.js");
+    AssertEq(HRouter.Param(m, "id"), "7");
+    const w = HRouter.Lookup(r, "GET", "/static/a/b.js");
     Assert(w.Found);
     AssertEq(w.Handler, "serve_file");
     // default route table from src/resources also valid
-    const def = res.ValidateRoutes(io.read_all("src/resources/default-routes.txt"));
+    const def = Resources.ValidateRoutes(IoStreams.read_all("src/resources/default-routes.txt"));
     Assert(def.Ok);
     // invalid resource rejected
-    AssertEq(res.ValidateRoutes("GET /only-two").Error, "no_routes");
-    AssertEq(res.ValidateRoutes("GET x no-slash").Error, "pattern_must_start_with_slash");
+    AssertEq(Resources.ValidateRoutes("GET /only-two").Error, "no_routes");
+    AssertEq(Resources.ValidateRoutes("GET x no-slash").Error, "pattern_must_start_with_slash");
 }

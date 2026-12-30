@@ -1,7 +1,7 @@
 // Gin-style method router with deterministic segment specificity and
 // registration-time middleware chain snapshots. Handler IDs are dispatched
 // by the consuming application, not invoked by this library.
-import uri;
+import Uri;
 
 pub class Route {
     Method: string;
@@ -244,7 +244,7 @@ fn CompilePattern(pattern:string) -> PatternSpec {
             names.Push(name);
             if (rank==1) { shape+="/*"; } else { shape+="/:"; }
         } else {
-            const parsed=uri.parse("/"+part);
+            const parsed=Uri.parse("/"+part);
             if (!parsed.ok || parsed.host!="" || parsed.has_query || parsed.has_fragment || !SafeSegment(part)) { return InvalidPattern(); }
             names.Push("");
             shape+="/"+part;
@@ -327,7 +327,7 @@ fn MoreSpecific(a:PatternSpec,b:PatternSpec) -> bool {
 }
 
 fn SafeSegment(part: string) -> bool {
-    var decoded = uri.unescape(part);
+    var decoded = Uri.unescape(part);
     if (!decoded.ok || decoded.value == "." || decoded.value == ".." || decoded.value.Contains("/" ) || decoded.value.Contains("\\") || decoded.value.Contains("%")) { return false; }
     var bytes = decoded.value.AsBytes();
     for i in 0..bytes.Len() { if (bytes[i] < 32 || bytes[i] == 127) { return false; } }
@@ -338,7 +338,7 @@ class TargetPath { Ok:bool; Path:string; Segments:[string]; }
 fn InvalidTarget() -> TargetPath { return new TargetPath { Ok:false, Path:"", Segments:[] }; }
 fn RequestPath(target:string) -> TargetPath {
     if (target.AsBytes().Len()>16384 || !target.StartsWith("/") || target.Contains("\\") || target.Contains("#")) { return InvalidTarget(); }
-    const parsed=uri.parse(target);
+    const parsed=Uri.parse(target);
     if (!parsed.ok || parsed.scheme!="" || parsed.host!="" || parsed.path.Contains("//")) { return InvalidTarget(); }
     var path=parsed.path;
     if (path.Len()>1 && path.EndsWith("/")) { path=path.Substr(0,path.Len()-1); }

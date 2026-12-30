@@ -7,21 +7,21 @@ Gin-style pure Wang HTTP router: method routes, `:param`, terminal `*wildcard`, 
 ## Example
 
 ```wang
-import "src/lib.wang" as hr;
+import "src/lib.wang" as HRouter;
 
 fn main() {
-    var root = hr.New();
-    Assert(hr.Use(root, "recover"));
-    var api = hr.Group(root, "/api");
-    Assert(hr.Use(api, "auth"));
-    Assert(hr.Handle(api, "GET", "/player/:id", "GetPlayer", ["rateLimit"]));
-    var match = hr.Lookup(root, "GET", "/api/player/42?view=full");
+    var root = HRouter.New();
+    Assert(HRouter.Use(root, "recover"));
+    var api = HRouter.Group(root, "/api");
+    Assert(HRouter.Use(api, "auth"));
+    Assert(HRouter.Handle(api, "GET", "/player/:id", "GetPlayer", ["rateLimit"]));
+    var match = HRouter.Lookup(root, "GET", "/api/player/42?view=full");
     Assert(match.Found);
     AssertEq(match.Chain.Get(0), "recover");
     AssertEq(match.Chain.Get(1), "auth");
     AssertEq(match.Chain.Get(2), "rateLimit");
     AssertEq(match.Chain.Get(3), "GetPlayer");
-    AssertEq(hr.Param(match, "id"), "42");
+    AssertEq(HRouter.Param(match, "id"), "42");
 }
 ```
 
@@ -79,3 +79,5 @@ rejections plus one valid consumer. Reproduce the boundary with
 `WANG_GATE_COMPILER=wang python3 -B integration/CheckOpaqueRegistry.py`.
 Resource test uses the existing dependency resolution; no cold exact package
 acquisition, cross-platform, threading, HTTP network or performance claim.
+
+Current canonical `HRouter` / `WangJson` graph: exact WangJson `773cb30ac82968053c8108b3193bffce6f522b84`, v3 lock SHA256 `3155c07b47b5c0640de7a5e69bd1ce36d844145d029ff725d820ff1d7138c5e9`, current primary compiler `1975465df82c`, CWANG=0 strict ownership and 11/11 source VM router/resource tests; no server or external endpoint.

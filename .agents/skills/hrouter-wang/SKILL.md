@@ -13,7 +13,7 @@ Use the exact package API, not a guessed standard-library equivalent.
 - Catalog source evidence: `not catalogued (not a runtime proof)` (historical proof may differ from the source revision).
 - Declared dependency aliases: wjson. Preserve a checked lock and the configured shared cache.
 - Read `wang.toml`, `src/lib.wang`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
-- For a new consumer, the named-ref descriptor is `hrouter_wang = { git = "https://github.com/neko233-com/hrouter-wang", branch = "main" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import hrouter_wang;`. Do not silently update an existing lock.
+- For a new consumer, the named-ref descriptor is `HRouter = { git = "https://github.com/neko233-com/hrouter-wang", branch = "main" }` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import HRouter;`. Do not silently update an existing lock.
 
 ## Choose the API
 
@@ -34,3 +34,5 @@ Use the exact package API, not a guessed standard-library equivalent.
 - Start with `wang check .`; run only the affected existing test group(s): `tests/HRouter.test.wang`, `tests/Resources.test.wang`.
 - Example from repo root: `wang test tests/HRouter.test.wang --strict -j 1` and `wang test tests/HRouter.test.wang --strict --native -j 1`. These are commands, not new verification receipts. Use only the changed test group during development; use explicit synthetic/local service fixtures and remove only owned scratch processes/files.
 - If the checked compiler or dependency rejects older syntax, migrate intentionally with tests; never disable ownership to hide a diagnostic. Do not claim TLS, live service, platform or production acceptance beyond actual evidence.
+
+Current canonical `HRouter` / `WangJson` graph: exact WangJson `773cb30ac82968053c8108b3193bffce6f522b84`, v3 lock SHA256 `3155c07b47b5c0640de7a5e69bd1ce36d844145d029ff725d820ff1d7138c5e9`, current primary compiler `1975465df82c`, CWANG=0 strict ownership and 11/11 source VM router/resource tests; no server or external endpoint.

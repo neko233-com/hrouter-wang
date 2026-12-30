@@ -1,44 +1,44 @@
-import "../src/lib.wang" as hr;
+import "../src/lib.wang" as HRouter;
 
 @Version("1")
 
-fn DetachedGroup() -> hr.Router {
-    const root = hr.New();
-    Assert(hr.GET(root, "/health", "health"));
-    return hr.Group(root, "/api");
+fn DetachedGroup() -> HRouter.Router {
+    const root = HRouter.New();
+    Assert(HRouter.GET(root, "/health", "health"));
+    return HRouter.Group(root, "/api");
 }
 
 @Test
 fn GroupsRetainSharedRegistryAndSeparateMiddleware() {
     const api = DetachedGroup();
-    const child = hr.Group(api, "/v1");
-    Assert(hr.Use(api, "later"));
-    Assert(hr.GET(child, "/status", "status"));
-    Assert(hr.GET(api, "/version", "version"));
-    AssertEq(hr.RouteCount(child), 3);
-    AssertEq(hr.Lookup(child, "GET", "/health").Handler, "health");
-    AssertEq(hr.Lookup(api, "GET", "/api/v1/status").Chain.Len(), 1);
-    AssertEq(hr.Lookup(child, "GET", "/api/version").Chain.Get(0), "later");
-    AssertEq(hr.RouteCount(hr.New()), 0);
+    const child = HRouter.Group(api, "/v1");
+    Assert(HRouter.Use(api, "later"));
+    Assert(HRouter.GET(child, "/status", "status"));
+    Assert(HRouter.GET(api, "/version", "version"));
+    AssertEq(HRouter.RouteCount(child), 3);
+    AssertEq(HRouter.Lookup(child, "GET", "/health").Handler, "health");
+    AssertEq(HRouter.Lookup(api, "GET", "/api/v1/status").Chain.Len(), 1);
+    AssertEq(HRouter.Lookup(child, "GET", "/api/version").Chain.Get(0), "later");
+    AssertEq(HRouter.RouteCount(HRouter.New()), 0);
 }
 
 @Test
 fn matches_static_params_wildcards_and_methods(){
-    const r = hr.New();
-    hr.GET(r, "/", "home");
-    hr.GET(r, "/users/:id", "user_show");
-    hr.POST(r, "/users", "user_create");
-    hr.GET(r, "/files/*filepath", "file_fetch");
-    const m = hr.Lookup(r, "GET", "/users/42");
+    const r = HRouter.New();
+    HRouter.GET(r, "/", "home");
+    HRouter.GET(r, "/users/:id", "user_show");
+    HRouter.POST(r, "/users", "user_create");
+    HRouter.GET(r, "/files/*filepath", "file_fetch");
+    const m = HRouter.Lookup(r, "GET", "/users/42");
     Assert(m.Found);
     AssertEq(m.Handler, "user_show");
-    AssertEq(hr.Param(m, "id"), "42");
-    const f = hr.Lookup(r, "get", "/files/a/b/c.txt");
+    AssertEq(HRouter.Param(m, "id"), "42");
+    const f = HRouter.Lookup(r, "get", "/files/a/b/c.txt");
     Assert(f.Found);
-    AssertEq(hr.Param(f, "filepath"), "a/b/c.txt");
-    Assert(hr.Lookup(r, "GET", "/").Found);
-    Assert(!hr.Lookup(r, "GET", "/users").Found);
-    const wrong = hr.Lookup(r, "DELETE", "/users");
+    AssertEq(HRouter.Param(f, "filepath"), "a/b/c.txt");
+    Assert(HRouter.Lookup(r, "GET", "/").Found);
+    Assert(!HRouter.Lookup(r, "GET", "/users").Found);
+    const wrong = HRouter.Lookup(r, "DELETE", "/users");
     Assert(!wrong.Found);
     AssertEq(wrong.Allowed.Len(), 1);
     AssertEq(wrong.Allowed[0], "POST");
@@ -46,21 +46,21 @@ fn matches_static_params_wildcards_and_methods(){
 
 @Test
 fn groups_and_middleware_chains(){
-    const r = hr.New();
-    hr.NoRoute(r, "not_found");
-    const api = hr.Group(r, "/api");
-    const v1 = hr.Group(api, "v1");
-    hr.Handle(v1, "GET", "/items/:id", "item_get", ["auth", "trace"]);
-    const m = hr.Lookup(r, "GET", "/api/v1/items/7");
+    const r = HRouter.New();
+    HRouter.NoRoute(r, "not_found");
+    const api = HRouter.Group(r, "/api");
+    const v1 = HRouter.Group(api, "v1");
+    HRouter.Handle(v1, "GET", "/items/:id", "item_get", ["auth", "trace"]);
+    const m = HRouter.Lookup(r, "GET", "/api/v1/items/7");
     Assert(m.Found);
     AssertEq(m.Handler, "item_get");
-    AssertEq(hr.Param(m, "id"), "7");
+    AssertEq(HRouter.Param(m, "id"), "7");
     AssertEq(m.Chain.Len(), 3);
     AssertEq(m.Chain.Get(0), "auth");
     AssertEq(m.Chain.Get(1), "trace");
     AssertEq(m.Chain.Get(2), "item_get");
-    AssertEq(hr.RouteCount(r), 1);
-    const miss = hr.Lookup(r, "GET", "/nope");
+    AssertEq(HRouter.RouteCount(r), 1);
+    const miss = HRouter.Lookup(r, "GET", "/nope");
     Assert(!miss.Found);
     AssertEq(miss.Handler, "not_found");
     Assert(miss.Allowed.Len() == 0);
@@ -68,56 +68,56 @@ fn groups_and_middleware_chains(){
 
 @Test
 fn StaticAndParameterRoutesOutrankWildcards() {
-    var router = hr.New();
-    hr.GET(router, "/users/*rest", "wild");
-    hr.GET(router, "/users/:id", "param");
-    hr.GET(router, "/users/me", "static");
-    AssertEq(hr.Lookup(router, "GET", "/users/me").Handler, "static");
-    AssertEq(hr.Lookup(router, "GET", "/users/7").Handler, "param");
-    AssertEq(hr.Lookup(router, "GET", "/users/7/posts").Handler, "wild");
-    AssertEq(hr.Lookup(router, "GET", "/users/me?view=1").Handler, "static");
+    var router = HRouter.New();
+    HRouter.GET(router, "/users/*rest", "wild");
+    HRouter.GET(router, "/users/:id", "param");
+    HRouter.GET(router, "/users/me", "static");
+    AssertEq(HRouter.Lookup(router, "GET", "/users/me").Handler, "static");
+    AssertEq(HRouter.Lookup(router, "GET", "/users/7").Handler, "param");
+    AssertEq(HRouter.Lookup(router, "GET", "/users/7/posts").Handler, "wild");
+    AssertEq(HRouter.Lookup(router, "GET", "/users/me?view=1").Handler, "static");
 }
 
 @Test
 fn MiddlewareInheritanceAndRegistrationSnapshots() {
-    var router = hr.New();
-    Assert(hr.Use(router, "recover"));
-    var api = hr.Group(router, "/api");
-    Assert(hr.Use(api, "auth"));
-    var child = hr.Group(api, "v2");
-    Assert(hr.Handle(child, "GET", "/game/:id", "game", ["rate-limit"]));
-    Assert(hr.Use(api, "later"));
-    Assert(hr.Use(router, "later-root"));
-    Assert(hr.GET(api, "/status", "status"));
-    var game = hr.Lookup(router, "GET", "/api/v2/game/12");
+    var router = HRouter.New();
+    Assert(HRouter.Use(router, "recover"));
+    var api = HRouter.Group(router, "/api");
+    Assert(HRouter.Use(api, "auth"));
+    var child = HRouter.Group(api, "v2");
+    Assert(HRouter.Handle(child, "GET", "/game/:id", "game", ["rate-limit"]));
+    Assert(HRouter.Use(api, "later"));
+    Assert(HRouter.Use(router, "later-root"));
+    Assert(HRouter.GET(api, "/status", "status"));
+    var game = HRouter.Lookup(router, "GET", "/api/v2/game/12");
     AssertEq(game.Chain.Len(), 4);
     AssertEq(game.Chain.Get(0), "recover");
     AssertEq(game.Chain.Get(1), "auth");
     AssertEq(game.Chain.Get(2), "rate-limit");
     AssertEq(game.Chain.Get(3), "game");
-    var status = hr.Lookup(router, "GET", "/api/status");
+    var status = HRouter.Lookup(router, "GET", "/api/status");
     AssertEq(status.Chain.Len(), 4);
     AssertEq(status.Chain.Get(2), "later");
     game.Chain.Push("mutation");
-    AssertEq(hr.Lookup(router, "GET", "/api/v2/game/12").Chain.Len(), 4);
+    AssertEq(HRouter.Lookup(router, "GET", "/api/v2/game/12").Chain.Len(), 4);
 }
 
 @Test
 fn RegistrationRejectsAmbiguousAndMalformedPatterns() {
-    var router = hr.New();
-    Assert(hr.GET(router, "/players/:id", "get"));
-    Assert(!hr.GET(router, "/players/:other", "duplicate"));
-    Assert(!hr.GET(router, "/players/:id/", "duplicate"));
-    Assert(!hr.GET(router, "/a/*rest/end", "bad"));
-    Assert(!hr.GET(router, "/a/:id/:id", "bad"));
-    Assert(!hr.GET(router, "/a/:1a", "bad"));
-    Assert(!hr.GET(router, "/a/%2f", "bad"));
-    Assert(!hr.Handle(router, "GET", "/a", "valid", [""]));
-    Assert(!hr.Add(router, "BAD\r\n", "/a", "bad"));
-    AssertEq(hr.RouteCount(router), 1);
-    Assert(hr.POST(router, "/players/:id", "post"));
-    Assert(hr.DELETE(router, "/players/:id", "delete"));
-    var denied = hr.Lookup(router, "PUT", "/players/12");
+    var router = HRouter.New();
+    Assert(HRouter.GET(router, "/players/:id", "get"));
+    Assert(!HRouter.GET(router, "/players/:other", "duplicate"));
+    Assert(!HRouter.GET(router, "/players/:id/", "duplicate"));
+    Assert(!HRouter.GET(router, "/a/*rest/end", "bad"));
+    Assert(!HRouter.GET(router, "/a/:id/:id", "bad"));
+    Assert(!HRouter.GET(router, "/a/:1a", "bad"));
+    Assert(!HRouter.GET(router, "/a/%2f", "bad"));
+    Assert(!HRouter.Handle(router, "GET", "/a", "valid", [""]));
+    Assert(!HRouter.Add(router, "BAD\r\n", "/a", "bad"));
+    AssertEq(HRouter.RouteCount(router), 1);
+    Assert(HRouter.POST(router, "/players/:id", "post"));
+    Assert(HRouter.DELETE(router, "/players/:id", "delete"));
+    var denied = HRouter.Lookup(router, "PUT", "/players/12");
     Assert(!denied.Found);
     AssertEq(denied.Allowed.Get(0), "DELETE");
     AssertEq(denied.Allowed.Get(1), "GET");
@@ -126,44 +126,44 @@ fn RegistrationRejectsAmbiguousAndMalformedPatterns() {
 
 @Test
 fn RejectsAmbiguousTargetSegments() {
-    var router = hr.New();
-    Assert(hr.GET(router, "/players/:id", "get"));
-    Assert(!hr.Lookup(router, "GET", "/players/%2E%2e").Found);
-    Assert(!hr.Lookup(router, "GET", "/players/a%2fb").Found);
-    Assert(!hr.Lookup(router, "GET", "/players/%252f").Found);
-    Assert(!hr.Lookup(router, "GET", "/players/%00").Found);
-    Assert(!hr.Lookup(router, "GET", "/players//x").Found);
-    var allowed = hr.Lookup(router, "GET", "/players/%E4%B8%AD?test=1");
+    var router = HRouter.New();
+    Assert(HRouter.GET(router, "/players/:id", "get"));
+    Assert(!HRouter.Lookup(router, "GET", "/players/%2E%2e").Found);
+    Assert(!HRouter.Lookup(router, "GET", "/players/a%2fb").Found);
+    Assert(!HRouter.Lookup(router, "GET", "/players/%252f").Found);
+    Assert(!HRouter.Lookup(router, "GET", "/players/%00").Found);
+    Assert(!HRouter.Lookup(router, "GET", "/players//x").Found);
+    var allowed = HRouter.Lookup(router, "GET", "/players/%E4%B8%AD?test=1");
     Assert(allowed.Found);
-    AssertEq(hr.Param(allowed, "id"), "%E4%B8%AD");
+    AssertEq(HRouter.Param(allowed, "id"), "%E4%B8%AD");
 }
 
 @Test
 fn ExactIndexAndDynamicSpecificityAcrossGroupsAndMethods() {
-    const root=hr.New();
-    hr.NoRoute(root,"missing");
-    Assert(hr.Use(root,"root"));
-    const group=hr.Group(root,"/game");
-    Assert(hr.Use(group,"auth"));
-    Assert(hr.GET(group,"/*rest","wild"));
-    Assert(hr.GET(group,"/:id","parameter"));
-    Assert(hr.GET(group,"/arena","literal"));
-    Assert(hr.POST(group,"/arena/","post-literal"));
-    Assert(hr.PUT(group,"/:anything","put-parameter"));
-    Assert(hr.POST(group,"/*other","post-wild"));
-    Assert(!hr.GET(group,"/:duplicate","bad"));
-    Assert(!hr.GET(group,"/arena/","bad"));
-    AssertEq(hr.RouteCount(root),6);
-    const exact=hr.Lookup(root,"get","/game/arena/?x=1");
+    const root=HRouter.New();
+    HRouter.NoRoute(root,"missing");
+    Assert(HRouter.Use(root,"root"));
+    const group=HRouter.Group(root,"/game");
+    Assert(HRouter.Use(group,"auth"));
+    Assert(HRouter.GET(group,"/*rest","wild"));
+    Assert(HRouter.GET(group,"/:id","parameter"));
+    Assert(HRouter.GET(group,"/arena","literal"));
+    Assert(HRouter.POST(group,"/arena/","post-literal"));
+    Assert(HRouter.PUT(group,"/:anything","put-parameter"));
+    Assert(HRouter.POST(group,"/*other","post-wild"));
+    Assert(!HRouter.GET(group,"/:duplicate","bad"));
+    Assert(!HRouter.GET(group,"/arena/","bad"));
+    AssertEq(HRouter.RouteCount(root),6);
+    const exact=HRouter.Lookup(root,"get","/game/arena/?x=1");
     Assert(exact.Found);
     AssertEq(exact.Handler,"literal");
     AssertEq(exact.Params.Len(),0);
     AssertEq(exact.Chain.Get(1),"auth");
-    AssertEq(hr.Lookup(group,"POST","/game/arena").Handler,"post-literal");
-    AssertEq(hr.Lookup(root,"GET","/game/other").Handler,"parameter");
-    AssertEq(hr.Param(hr.Lookup(root,"GET","/game/other/tail"),"rest"),"other/tail");
-    AssertEq(hr.Param(hr.Lookup(root,"GET","/game"),"rest"),"");
-    const miss=hr.Lookup(root,"DELETE","/game/arena");
+    AssertEq(HRouter.Lookup(group,"POST","/game/arena").Handler,"post-literal");
+    AssertEq(HRouter.Lookup(root,"GET","/game/other").Handler,"parameter");
+    AssertEq(HRouter.Param(HRouter.Lookup(root,"GET","/game/other/tail"),"rest"),"other/tail");
+    AssertEq(HRouter.Param(HRouter.Lookup(root,"GET","/game"),"rest"),"");
+    const miss=HRouter.Lookup(root,"DELETE","/game/arena");
     Assert(!miss.Found);
     AssertEq(miss.Handler,"missing");
     AssertEq(miss.Allowed.Len(),3);
@@ -171,40 +171,40 @@ fn ExactIndexAndDynamicSpecificityAcrossGroupsAndMethods() {
     AssertEq(miss.Allowed.Get(1),"POST");
     AssertEq(miss.Allowed.Get(2),"PUT");
     exact.Chain.Clear();
-    AssertEq(hr.Lookup(root,"GET","/game/arena").Chain.Len(),3);
-    const encoded=hr.New();
-    Assert(hr.GET(encoded,"/a/%3A","raw-literal"));
-    Assert(hr.GET(encoded,"/a/:name","param"));
-    AssertEq(hr.Lookup(encoded,"GET","/a/%3A").Handler,"raw-literal");
+    AssertEq(HRouter.Lookup(root,"GET","/game/arena").Chain.Len(),3);
+    const encoded=HRouter.New();
+    Assert(HRouter.GET(encoded,"/a/%3A","raw-literal"));
+    Assert(HRouter.GET(encoded,"/a/:name","param"));
+    AssertEq(HRouter.Lookup(encoded,"GET","/a/%3A").Handler,"raw-literal");
 }
 
 @Test
 fn RegistrationAndTargetBoundsFailBeforeIndexMutation() {
-    const root=hr.New();
+    const root=HRouter.New();
     var excessive="x";
     for i in 0..15 { excessive+=excessive; }
-    Assert(!hr.GET(root,"/"+excessive,"bad"));
-    const oversized=hr.Group(root,"/"+excessive);
-    Assert(!hr.GET(oversized,"/valid","bad"));
-    Assert(!hr.Add(root,excessive,"/valid","bad"));
-    Assert(!hr.GET(root,"/valid",excessive));
+    Assert(!HRouter.GET(root,"/"+excessive,"bad"));
+    const oversized=HRouter.Group(root,"/"+excessive);
+    Assert(!HRouter.GET(oversized,"/valid","bad"));
+    Assert(!HRouter.Add(root,excessive,"/valid","bad"));
+    Assert(!HRouter.GET(root,"/valid",excessive));
     var segments="";
     for i in 0..129 { segments+="/a"; }
-    Assert(!hr.GET(root,segments,"bad"));
-    AssertEq(hr.RouteCount(root),0);
-    Assert(hr.GET(root,"/*tail","wild"));
-    Assert(!hr.Lookup(root,"GET","/"+excessive).Found);
-    Assert(!hr.Lookup(root,"GET",segments).Found);
-    for i in 0..64 { Assert(hr.Use(root,"m"+ToString(i))); }
-    Assert(!hr.Use(root,"excess"));
-    Assert(!hr.Handle(root,"POST","/valid","bad",["extra"]));
-    AssertEq(hr.RouteCount(root),1);
-    Assert(hr.POST(root,"/valid","ok"));
-    AssertEq(hr.Lookup(root,"POST","/valid").Chain.Len(),65);
-    const methods=hr.New();
-    for i in 0..128 { Assert(hr.Add(methods,"M"+ToString(i),"/same","ok")); }
-    Assert(!hr.Add(methods,"NEXT","/same","bad"));
-    AssertEq(hr.RouteCount(methods),128);
-    AssertEq(hr.Lookup(methods,"M127","/same").Handler,"ok");
-    AssertEq(hr.Lookup(methods,"NEXT","/same").Allowed.Len(),128);
+    Assert(!HRouter.GET(root,segments,"bad"));
+    AssertEq(HRouter.RouteCount(root),0);
+    Assert(HRouter.GET(root,"/*tail","wild"));
+    Assert(!HRouter.Lookup(root,"GET","/"+excessive).Found);
+    Assert(!HRouter.Lookup(root,"GET",segments).Found);
+    for i in 0..64 { Assert(HRouter.Use(root,"m"+ToString(i))); }
+    Assert(!HRouter.Use(root,"excess"));
+    Assert(!HRouter.Handle(root,"POST","/valid","bad",["extra"]));
+    AssertEq(HRouter.RouteCount(root),1);
+    Assert(HRouter.POST(root,"/valid","ok"));
+    AssertEq(HRouter.Lookup(root,"POST","/valid").Chain.Len(),65);
+    const methods=HRouter.New();
+    for i in 0..128 { Assert(HRouter.Add(methods,"M"+ToString(i),"/same","ok")); }
+    Assert(!HRouter.Add(methods,"NEXT","/same","bad"));
+    AssertEq(HRouter.RouteCount(methods),128);
+    AssertEq(HRouter.Lookup(methods,"M127","/same").Handler,"ok");
+    AssertEq(HRouter.Lookup(methods,"NEXT","/same").Allowed.Len(),128);
 }
